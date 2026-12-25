@@ -22,7 +22,7 @@ Quick download via `curl`:
 
 ```bash
 # Claude Code (global)
-mkdir -p ~/.claude/skills/no-slop-agents && curl -o ~/.claude/skills/no-slop-agents/SKILL.md [https://raw.githubusercontent.com/w1zlly/no-slop-agents/main/SKILL.md](https://raw.githubusercontent.com/w1zlly/no-slop-agents/main/SKILL.md)
+mkdir -p ~/.claude/skills/no-slop-agents && curl -sSL https://raw.githubusercontent.com/w1zlly/no-slop-agents/main/SKILL.md -o ~/.claude/skills/no-slop-agents/SKILL.md
 
 # Codex (global)
-mkdir -p ~/.agents/skills/no-slop-agents && curl -o ~/.agents/skills/no-slop-agents/SKILL.md [https://raw.githubusercontent.com/w1zlly/no-slop-agents/main/SKILL.md](https://raw.githubusercontent.com/w1zlly/no-slop-agents/main/SKILL.md)
+mkdir -p ~/.agents/skills/no-slop-agents && curl -sSL https://raw.githubusercontent.com/w1zlly/no-slop-agents/main/SKILL.md -o ~/.agents/skills/no-slop-agents/SKILL.md
