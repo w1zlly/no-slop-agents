@@ -1,21 +1,27 @@
-MIT License
 
-Copyright (c) 2026 w1zlly
+### 2. `AGENTS.md`
+```markdown
+# AGENTS.md — no-slop-agents
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Apply these rules whenever creating or editing UI, landing pages, dashboards, or Mini Apps.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+## Hard Bans
+- Never generate purple/indigo/pink gradients, neon glow borders, or cyberpunk presets.
+- Never invent fake stats, testimonials, customer logos, or placeholder people ("John Doe", "Acme Corp").
+- Never use `Lorem ipsum` in production-facing components.
+- Never stack heavy drop shadows or full-screen glass blur on every card.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+## Visual Baseline
+- Theme: calm neutral dark (`#0A0A0A` / `#111111`) or crisp light (`#FFFFFF` / `#F5F5F7`).
+- Borders: subtle hairline dividers (`1px solid rgba(255,255,255,0.08)` in dark mode).
+- Accent: one restrained accent reserved for primary actions and active states.
+- Typography: tight display tracking, clear hierarchy, `tabular-nums` for counters and prices.
+- Layout: generous spacing, clean alignment, minimal chrome.
+
+## Empty & Data States
+- Prefer empty arrays or clean config structures over fabricated demo lists.
+- Render honest empty states when real data is missing.
+
+## Pre-Finish Check
+- Remove leftover gradients, dummy copy, and unused wrapper divs.
+- Verify desktop and mobile readability before finishing.
