@@ -1,182 +1,152 @@
 #!/usr/bin/env python3
-"""Heuristic scan of UI source files for generic or broken interface patterns.
+"""Static text-pattern scanner for common AI-slop UI issues."""
 
-Usage: slop_scan.py [--strict] [--json] PATH [PATH ...]
-
-Exit code: 0 clean enough, 1 FAIL found (with --strict: WARN too),
-2 wrong arguments, missing path or nothing to scan.
-A comment containing "slop-ignore" on a line silences that line.
-Standard library only, Python 3.8+.
-"""
 import argparse
-import bisect
-import colorsys
 import json
-import os
 import re
 import sys
+from pathlib import Path
 
-EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts",
-        ".tsx", ".vue", ".svelte", ".astro"}
-SKIP_DIRS = {"node_modules", ".git", "dist", "build", "out", ".next", ".nuxt",
-             ".svelte-kit", "coverage", "vendor", ".agents", ".claude"}
-FIXTURE = re.compile(
-    r"\.(test|spec|stories)\.|(^|[/\\])(__tests__|__mocks__|fixtures?)[/\\]")
+TEXT_EXTENSIONS = {".html", ".htm", ".css", ".scss", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".astro"}
 
-# Attribute area of a tag: quoted strings and {expressions} may contain ">".
-ATTRS = r"""(?:"[^"]*"|'[^']*'|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|[^<>{}"'])*"""
-
-
-def rx(pattern, flags=re.I):
-    return re.compile(pattern, flags)
-
-
-# (level, rule, regex, skipped in test fixtures)
-LINE_RULES = [
-    ("FAIL", "lorem-ipsum", rx(r"lorem\s+ipsum"), True),
-    ("FAIL", "placeholder-identity",
-     rx(r"""\b(John|Jane)\s+Doe\b|\bAcme\b|Иван\s+Иванов|ООО\s*[«"]?Ромашка"""), True),
-    ("FAIL", "dead-link",
-     rx(r"""(?<![\w-])href\s*=\s*\{?\s*["'](#|javascript:[^"']*)["']"""), True),
-    ("FAIL", "zoom-disabled",
-     rx(r"user-scalable\s*=\s*(no|0)\b|maximum-scale\s*=\s*1(\.0)?(?![\d.])"), False),
-    ("WARN", "unproven-metric",
-     rx(r"\b\d{1,3}(,\d{3})+\+|\b\d+[KM]\+(?!\w)|\b99\.9+%"), True),
-    ("WARN", "hype-copy",
-     rx(r"\b(revolutioni[sz]e|unleash|supercharge|seamless(ly)?|next[- ]gen(eration)?"
-        r"|game[- ]chang\w+)\b|революционн|нового поколения|бесшовн"), True),
-    ("WARN", "transition-all", rx(r"\btransition-all\b|transition\s*:\s*all\b"), False),
-    ("WARN", "default-gradient",
-     rx(r"\b(from|via|to)-(purple|violet|indigo|fuchsia|pink)-\d{2,3}\b"), False),
-    ("WARN", "gradient-text", rx(r"\bbg-clip-text\b|background-clip\s*:\s*text"), False),
-    ("WARN", "heavy-shadow", rx(r"\bshadow-2xl\b"), False),
+RULES = [
+    {
+        "id": "dead-href-hash",
+        "severity": "FAIL",
+        "pattern": r'href\s*=\s*["\']#["\']',
+        "message": "Dead placeholder link href='#'. Wire a real destination or remove it.",
+    },
+    {
+        "id": "lorem-ipsum",
+        "severity": "FAIL",
+        "pattern": r"\blorem ipsum\b",
+        "message": "Lorem ipsum placeholder text found.",
+    },
+    {
+        "id": "fake-brand-acme",
+        "severity": "WARN",
+        "pattern": r"\b(?:Acme Corp|John Doe|Jane Doe)\b",
+        "message": "Generic placeholder name found.",
+    },
+    {
+        "id": "buzzword-copy",
+        "severity": "WARN",
+        "pattern": r"\b(?:Revolutionize|Unleash|Supercharge|Next-gen)\b",
+        "message": "Generic AI marketing buzzword found.",
+    },
+    {
+        "id": "transition-all",
+        "severity": "WARN",
+        "pattern": r"transition\s*:\s*all\b",
+        "message": "Avoid 'transition: all'; animate specific properties like transform/opacity.",
+    },
+    {
+        "id": "leaked-internal-identifier",
+        "severity": "WARN",
+        "pattern": r">\s*[^<]*\b[A-Z]{2,}_(?:CONFIG|STATE|STORE|DATA|MOCK|FIXTURE)\b[^<]*<",
+        "message": "Possible raw internal identifier exposed in user-facing copy.",
+    },
+    {
+        "id": "empty-media-placeholder",
+        "severity": "WARN",
+        "pattern": r'class(?:Name)?=["\'][^"\']*(?:placeholder|empty-card|media-frame|skeleton-box)[^"\']*["\'][^>]*>\s*</',
+        "message": "Empty placeholder container with no visible label/status (e.g. 'Screenshot pending').",
+    },
+    {
+        "id": "purple-pink-gradient",
+        "severity": "WARN",
+        "pattern": r"linear-gradient\([^)]*(?:purple|violet|fuchsia|#8b5cf6|#a855f7)[^)]*(?:pink|magenta|#ec4899)[^)]*\)",
+        "message": "Purple-to-pink gradient detected; confirm it comes from the brand.",
+    },
+    {
+        "id": "emoji-ui-icon",
+        "severity": "WARN",
+        "pattern": r">\s*[\U0001F680\U0001F525\u2728\u2699\u2705\U0001F4A1\U0001F389]\s*<",
+        "message": "Emoji used as a standalone UI icon; replace with a crisp inline SVG.",
+    },
+    {
+        "id": "wireframe-only-3d",
+        "severity": "WARN",
+        "pattern": r"\bwireframe\s*:\s*true\b",
+        "message": "Wireframe-only material detected; prefer shaded PBR multi-part 3D geometry.",
+    },
 ]
-OUTLINE = rx(r"outline\s*:\s*(none|0)(?![\w.])|\boutline-none\b")
-REPLACEMENT = rx(r"focus-visible:|focus:ring")
 
-EMPTY_HANDLER = rx(
-    r"(?<![\w-])on[A-Z]\w*\s*=\s*\{\s*(?:(?:\([^()]*\)|\w+)\s*=>\s*"
-    r"(?:\{\s*\}|null\b|undefined\b)|function\s*\([^()]*\)\s*\{\s*\})\s*\}"
-    r"""|(?<![\w-])(?i:onclick|onsubmit|@click|@submit)\s*=\s*(?:""|'')""", 0)
-IMG = rx(r"<img\b" + ATTRS + ">")
-ALT = rx(r"(?<![\w-])alt(?![\w-])|\{\s*\.\.\.|v-bind\s*=")
-DIV = rx(r"<(?:div|span)\b" + ATTRS + ">")
-CLICK = rx(r"(?<![\w-])(onClick|@click|on:click)\b")
-BUTTONISH = rx(r"""(?<![\w-])role\s*=\s*["']button["']""")
-GRADIENT = rx(r"(?:linear|radial|conic)-gradient\((?:[^()]|\([^()]*\))*\)")
-HEX = rx(r"#(?:[0-9a-f]{6}|[0-9a-f]{3})\b")
-NAMED = rx(r"\b(purple|violet|indigo|fuchsia|magenta|deeppink|hotpink)\b")
+COMPILED_RULES = [
+    (r, re.compile(r["pattern"], re.IGNORECASE if r["id"] not in ("leaked-internal-identifier", "emoji-ui-icon") else 0))
+    for r in RULES
+]
 
 
-def is_purple(code):
-    digits = code[1:]
-    if len(digits) == 3:
-        digits = "".join(c * 2 for c in digits)
-    r, g, b = (int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4))
-    hue, light, sat = colorsys.rgb_to_hls(r, g, b)
-    return 240 <= hue * 360 <= 340 and sat >= 0.4 and 0.2 <= light <= 0.85
+def collect_files(target: Path) -> list[Path]:
+    if target.is_file():
+        return [target]
+    if target.is_dir():
+        return [
+            p for p in sorted(target.rglob("*"))
+            if p.is_file() and p.suffix.lower() in TEXT_EXTENSIONS
+            and not any(part in {"node_modules", ".git", "dist", "build", ".next"} for part in p.parts)
+        ]
+    return []
 
 
-def scan_text(path, text):
-    """Return findings as (line_number, level, rule, snippet)."""
-    lines = text.split("\n")
-    starts = [0]
-    for line in lines:
-        starts.append(starts[-1] + len(line) + 1)
-    fixture = bool(FIXTURE.search(path))
-    found = []
+def scan_file(path: Path) -> list[dict]:
+    findings = []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return findings
 
-    def line_of(offset):
-        return bisect.bisect_right(starts, offset)
-
-    def add(level, rule, first, last=None):
-        if any("slop-ignore" in ln for ln in lines[first - 1:last or first]):
-            return
-        found.append((first, level, rule, lines[first - 1].strip()[:100]))
-
-    for number, line in enumerate(lines, 1):
-        if len(line) > 2000:  # most likely minified
+    for idx, line in enumerate(lines, start=1):
+        if "slop-ignore" in line:
             continue
-        for level, rule, pattern, skip in LINE_RULES:
-            if not (skip and fixture) and pattern.search(line):
-                add(level, rule, number)
-        if OUTLINE.search(line) and not REPLACEMENT.search(line):
-            add("WARN", "focus-outline-removed", number)
-
-    def add_match(level, rule, match):
-        add(level, rule, line_of(match.start()), line_of(match.end() - 1))
-
-    if not fixture:
-        for match in EMPTY_HANDLER.finditer(text):
-            add_match("FAIL", "empty-handler", match)
-    for match in IMG.finditer(text):
-        if not ALT.search(match.group(0)):
-            add_match("WARN", "img-without-alt", match)
-    for match in DIV.finditer(text):
-        tag = match.group(0)
-        if CLICK.search(tag) and not BUTTONISH.search(tag):
-            add_match("WARN", "clickable-non-button", match)
-    for match in GRADIENT.finditer(text):
-        value = match.group(0)
-        if NAMED.search(value) or any(is_purple(c) for c in HEX.findall(value)):
-            add_match("WARN", "default-gradient", match)
-    return sorted(set(found))
+        for rule, regex in COMPILED_RULES:
+            if regex.search(line):
+                findings.append({
+                    "file": str(path),
+                    "line": idx,
+                    "id": rule["id"],
+                    "severity": rule["severity"],
+                    "message": rule["message"],
+                })
+    return findings
 
 
-def collect(paths):
-    """Return (files, missing_paths)."""
-    files, missing = [], []
-    for path in paths:
-        if os.path.isfile(path):
-            files.append(path)
-        elif os.path.isdir(path):
-            for root, dirs, names in os.walk(path):
-                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
-                for name in sorted(names):
-                    ext = os.path.splitext(name)[1].lower()
-                    if ext in EXTS and ".min." not in name:
-                        files.append(os.path.join(root, name))
-        else:
-            missing.append(path)
-    return files, missing
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Scan UI files for AI-slop text patterns.")
+    parser.add_argument("path", help="File or directory to scan")
+    parser.add_argument("--strict", action="store_true", help="Treat WARN as failure (exit 1)")
+    parser.add_argument("--json", action="store_true", help="Output JSON")
+    args = parser.parse_args()
 
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="Scan UI files for slop patterns.")
-    parser.add_argument("paths", nargs="+")
-    parser.add_argument("--strict", action="store_true", help="WARN also fails")
-    parser.add_argument("--json", action="store_true", help="machine-readable output")
-    args = parser.parse_args(argv)
-
-    for stream in (sys.stdout, sys.stderr):  # Windows consoles and pipes
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
-
-    files, missing = collect(args.paths)
-    if missing or not files:
-        what = "Path not found: " + ", ".join(missing) if missing else "No UI files found"
-        print(what, file=sys.stderr)
+    target = Path(args.path)
+    if not target.exists():
+        print(f"Error: path does not exist: {target}", file=sys.stderr)
         return 2
 
-    results = []
-    for path in files:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-        for number, level, rule, snippet in scan_text(path, text):
-            results.append({"file": path, "line": number, "level": level,
-                            "rule": rule, "snippet": snippet})
+    files = collect_files(target)
+    if not files:
+        print(f"Error: no scannable UI files found in {target}", file=sys.stderr)
+        return 2
 
-    fails = sum(r["level"] == "FAIL" for r in results)
-    warns = len(results) - fails
+    all_findings = []
+    for f in files:
+        all_findings.extend(scan_file(f))
+
+    has_fail = any(item["severity"] == "FAIL" for item in all_findings)
+    has_warn = any(item["severity"] == "WARN" for item in all_findings)
+
     if args.json:
-        print(json.dumps({"scanned": len(files), "fail": fails, "warn": warns,
-                          "findings": results}, ensure_ascii=False, indent=2))
+        print(json.dumps({"files_scanned": len(files), "findings": all_findings}, indent=2))
     else:
-        for r in results:
-            print("{file}:{line}: {level} {rule}: {snippet}".format(**r))
-        print(f"Scanned {len(files)} file(s): {fails} FAIL, {warns} WARN")
-    return 1 if fails or (args.strict and warns) else 0
+        for item in all_findings:
+            print(f"[{item['severity']}] {item['file']}:{item['line']} ({item['id']}) {item['message']}")
+        print(f"\nScanned {len(files)} file(s). Findings: {len(all_findings)}")
+
+    if has_fail or (args.strict and has_warn):
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

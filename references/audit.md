@@ -1,34 +1,35 @@
-# Audit mode
+# no-slop-agents — Audit Mode Checklist
 
-Review without editing. The output is a short, prioritized list someone can act on.
+When asked to review rather than build, **do not edit files** unless explicitly instructed. Inspect the code and rendered UI (if available), then return a concise verdict.
 
-## Procedure
+## 1. Honesty & Content Integrity
+- [ ] No fabricated metrics, downloads, reviews, testimonials, logos, or placeholder names (`Acme`, `John Doe`, `lorem ipsum`).
+- [ ] Every CTA matches real availability (no `Download` button when builds/releases are `0`).
+- [ ] No dead `href="#"` links, empty click handlers, or fake async `setTimeout` success states.
+- [ ] No leaked internal identifiers (`GAMES_CONFIG`, `MOCK_DATA`) in user-facing headings/copy.
 
-1. Establish the screen's job and the project's existing system before judging it.
-2. View at about 360, 768 and 1280px, and in each theme. Without rendering, audit the code and say so.
-3. Operate the main path, then break it: empty data, failed request, long strings, double click, keyboard only, 200% zoom.
-4. Run `scripts/slop_scan.py` and confirm each hit in context before reporting it.
+## 2. Visual Craft & Design Freedom
+- [ ] Aesthetic clearly fits the product's actual subject and audience (not a generic unchosen template).
+- [ ] No unmotivated purple/pink gradients, neon glows, floating blur blobs, or glass blur on plain content cards.
+- [ ] No blank broken rectangles for missing media — labeled states such as `Screenshot pending` are used instead.
+- [ ] No unactionable rows of `0` stat counters.
 
-## Severity
+## 3. States & UX Completeness
+- [ ] Loading, empty (`nothing yet` vs `no results`), missing-media, error, pending, and success states are handled where applicable.
+- [ ] Destructive actions offer undo or explicit confirmation.
+- [ ] Forms have visible labels, proper `type`/`autocomplete`, and inline error feedback.
 
-- **P0 Blocker:** task cannot be completed, data can be lost, content is fabricated or deceptive.
-- **P1 Major:** accessibility failure, missing error state, broken layout at a common width.
-- **P2 Minor:** inconsistency, weak hierarchy, unclear copy.
-- **P3 Polish:** optional. Report at most three.
+## 4. Accessibility (WCAG 2.2 AA)
+- [ ] Text contrast ≥ 4.5:1 (≥ 3:1 large text), control boundaries & focus rings ≥ 3:1.
+- [ ] Native `button` / `a` semantics, logical keyboard order, visible `:focus-visible`.
+- [ ] Dialogs trap focus, close on `Escape`, and restore focus to the trigger.
+- [ ] Reflows cleanly at ~320–360px and survives 200% zoom.
 
-## Finding format
+## 5. Verdict Format
 
 ```
-1. [P1] Where (screen, element, file:line)
-   Problem: what happens, and to whom
-   Evidence: measured value, screenshot or reproduction step
-   Fix: the smallest change that solves it
+Verdict: PASS | REVISE | ESCALATE
+Checked: <what was actually inspected/run>
+Not verified: <what could not be verified and why>
+Findings: <prioritized list with file:line if known>
 ```
-
-Order by severity. Merge findings with one root cause. Report "I would have chosen differently" only if you can name the user harm. Mention what works and should not be changed, in one or two lines.
-
-## Verdict
-
-- **PASS:** no P0 or P1, and the screen was rendered and operated.
-- **REVISE:** any P0 or P1 that can be fixed, or rendering was impossible.
-- **ESCALATE:** resolving a P0 or P1 needs a decision or information you do not have.
